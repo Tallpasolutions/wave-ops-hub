@@ -50,7 +50,7 @@ O Yuri quer acompanhar o resultado do dia (gráfico "Volume Diário e Arrecadaç
 - **Os bytes não são UTF-8.** Lidos como UTF-8, dão 21.675 caracteres inválidos. Lidos como Windows-1252, ficam corretos (`Usuário`, `Não - Sem Tempo`).
 - Separador `;`, sem aspas. São 1.868 linhas e 35 colunas, e todas as linhas têm 35 campos.
 - Contagem por prefixo nesse arquivo: WAVE 173, INFRA WAVE 5. O resto é de outras empresas (UNETVALE 473, JVM 266…).
-- Colunas: `Data|Inicio|OS|Usuário|Contrato|Finalidade|Massiva|Tipo de atendimento|Cat 1|Cat 2|Cat 3|Cidade|Condominio|Sucesso|Improdutiva|Agendada|Trocado Drop|Motivo troca|Subterrâneo/Aéreo|Agregada|Rejeitada|Técnicos|Validada|Garantia|Valor|Explicação do valor|Drop Usado|Faixa de drop|Conectores Usados|Observações|Categoria Interna|Pagamento Manual|Possui outras fibras entrando|Quantas Fibras|Técnico`.
+- Colunas (lidas com `iconv` do CSV baixado em 08/12; a primeira leitura pelo Chrome tinha removido os `?` sem querer): `Data|Inicio|OS|Usuário|Contrato|Finalidade|Massiva|Tipo de atendimento|Cat 1|Cat 2|Cat 3|Cidade|Condominio?|Sucesso?|Improdutiva?|Agendada|Trocado Drop?|Motivo troca|Subterrâneo/Aéreo|Agregada?|Rejeitada?|Técnicos|Validada?|Garantia|Valor|Explicação do valor|Drop Usado|Faixa de drop|Conectores Usados|Observações|Categoria Interna?|Pagamento Manual?|Possui outras fibras entrando?|Quantas Fibras?|Técnico`.
 - Formatos: `Data` vem em `01/12/2026 07:39:52` (com segundos), `Inicio` em `24/11/2026 17:09` e `Valor` em `15,98`.
 - O link `…/empresa/23` (WAVE CO. LTDA) devolveu só o cabeçalho, sem linhas. Fica valendo `all` + o filtro do ADR-024.
 
@@ -65,3 +65,19 @@ O Yuri quer acompanhar o resultado do dia (gráfico "Volume Diário e Arrecadaç
 1. `parseSheetDate` (`src/lib/etl/date.ts`) monta a data no **fuso do processo**. A produção ingere na Vercel (UTC). Ingerir no Mac (BRT) deslocaria `data_execucao` em +3h, e esse campo é parte da chave natural: duplicaria todas as visitas. → **A ingestão fica na Vercel. O Mac só baixa e envia.**
 2. `Técnicos`, com acento correto, não está em `column-mapping.ts` (só `Nº Técnicos` e `TÈcnicos`). Sem o mapeamento, `NumTecnicos` some, o `content_hash` de toda visita muda e a primeira coleta faria UPDATE em massa.
 3. A conversão CSV→xlsx não pode deixar o SheetJS adivinhar tipos, porque repetiria o bug de 09/09 (MM/DD). Campo vazio tem de virar célula ausente (null), não `""`, para o `content_hash` bater com o do upload manual.
+
+### 08/12 — Paridade do coletor com o upload manual, medida com dados reais
+
+Comparação local, que não foi commitada. De um lado, o CSV `lista-os-por-tecnico-all (46).csv` (03/11 08:09) passou pelo caminho do coletor. Do outro, o `lista-os-wave01-10--03-11.xlsx` que entrou em produção em 03/11 (salvo pelo "Microsoft Macintosh Excel" 16.03) passou pelo parser. A chave usada foi OS + Data + Técnico, sempre com `TZ=UTC`, como na Vercel.
+
+| Versão do coletor | Sem par pela chave | `content_hash` diferente | Causa |
+|---|---|---|---|
+| Texto em Windows-1252 | — | — | O teste unitário já mostrava "TÈcnico"/"AÈreo": `repairMojibake` não repara acento depois de maiúscula, e o histórico guarda o texto do Excel. Passou a ler como Mac Roman, que é o que o Excel do Mac faz. |
+| Data como texto | 15 de 5.980 (0,25%) | 1.307 (22%), todas no `Início` | O Excel grava a data como serial (double). O parser trunca os segundos de `17:08:59,999` e grava `17:08`. O banco está assim. Texto daria `17:09` e duplicaria ou regravaria visitas. |
+| **Data como serial do Excel (atual)** | **0** | **1** | A única diferença é um `Valor` (15,98 no CSV, 0 no xlsx): dado real que mudou entre os dois arquivos. |
+
+Mais duas evidências da mesma comparação:
+- 5.980 linhas nos dois caminhos e 0 erros de parse.
+- `serialExcel` reproduz bit a bit os seriais do xml do xlsx real. Isso virou teste em `unetvale-csv.test.ts`.
+
+Achado lateral: no fuso de Brasília o SheetJS desloca cerca de 28 s as datas vindas de serial, porque usa a hora local média de São Paulo antes de 1914 (LMT −03:06:28). Em UTC isso não acontece. Mais um motivo para a ingestão ficar na Vercel.

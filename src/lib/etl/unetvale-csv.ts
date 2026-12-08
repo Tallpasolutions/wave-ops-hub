@@ -85,7 +85,9 @@ export function parseOperacionalCsv(bytes: Uint8Array): OperacionalCsv {
   if (!headerLine) throw new OperacionalCsvError('Relatório vazio: nem o cabeçalho veio.')
 
   const colunas = headerLine.split(SEPARATOR).map((c) => c.trim())
-  const faltando = COLUNAS_ESSENCIAIS.filter((c) => !colunas.includes(c))
+  // O relatório escreve "Sucesso?", "Condominio?"; o parser ignora o "?" final e aqui também.
+  const presentes = new Set(colunas.map((c) => c.replace(/\?+$/, '').trim()))
+  const faltando = COLUNAS_ESSENCIAIS.filter((c) => !presentes.has(c))
   if (faltando.length > 0) {
     throw new OperacionalCsvError(
       `O formato do relatório mudou: faltam as colunas ${faltando.join(', ')}. Colunas recebidas: ${colunas.join(', ')}`,
@@ -114,14 +116,53 @@ export function parseOperacionalCsv(bytes: Uint8Array): OperacionalCsv {
   }
 }
 
-// Toda célula entra como texto: deixar o SheetJS adivinhar tipo leria "01/12/2026" como MM/DD
-// (o bug de 09/09/2026). Quem interpreta data e número é o parser, via parseSheetDate e
-// parseBrNumber. Campo vazio vira célula ausente — no xlsx salvo pelo Excel ele chega null, e
-// "" no lugar de null mudaria o content_hash da visita.
+const COLUNAS_DATA = new Set(['Data', 'Inicio'])
+const BR_DATA_HORA = /^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2})(?::(\d{2}))?$/
+const EPOCH_EXCEL_UTC = Date.UTC(1899, 11, 30)
+// Formato embutido 22 do Excel, o mesmo que o Excel do Mac grava nessas colunas.
+const FORMATO_DATA_EXCEL = 'm/d/yy h:mm'
+
+// Serial de data do Excel (dias desde 30/12/1899 + fração do dia), calculado como o Excel do Mac
+// calcula: conferido bit a bit contra o xlsx real lista-os-wave01-10--03-11.xlsx. Não é detalhe:
+// o parser trunca os segundos de um Date que vem desse double, e o erro de ponto flutuante joga
+// parte das visitas 1 minuto para trás (17:09 vira 17:08:59,999 → 17:08). É assim que o histórico
+// está gravado. Data como texto daria o minuto "certo" e divergiria do banco: 0,25% das visitas
+// duplicadas (chave natural) e 22% regravadas (Início entra no content_hash), medido em 5.980
+// linhas reais em 08/12/2026 — e o upload manual e o coletor se desfariam um ao outro.
+export function serialExcel(texto: string): number | null {
+  const m = BR_DATA_HORA.exec(texto.trim())
+  if (!m) return null
+  const [, dd, mm, aaaa, hh, mi, ss] = m
+  const dia = Date.UTC(Number(aaaa), Number(mm) - 1, Number(dd))
+  const d = new Date(dia)
+  if (d.getUTCDate() !== Number(dd) || d.getUTCMonth() !== Number(mm) - 1) return null
+  const segundos = Number(hh) * 3600 + Number(mi) * 60 + Number(ss ?? 0)
+  return (dia - EPOCH_EXCEL_UTC) / 86_400_000 + segundos / 86_400
+}
+
+// Reproduz o xlsx que o Excel do Mac salva a partir do CSV: texto como o Excel lê (Mac Roman),
+// Data e Início como serial de data. O resto entra como texto, sem o SheetJS adivinhar tipo —
+// adivinhar leria "01/12/2026" como MM/DD (bug de 09/09/2026). Campo vazio vira célula ausente:
+// no xlsx do Excel ele chega null, e "" no lugar de null mudaria o content_hash da visita.
 export function operacionalCsvToXlsx(csv: OperacionalCsv): Buffer {
-  const aoa: Array<Array<string | null>> = [
+  const indicesData = new Set(
+    csv.colunas
+      .map((c, i) => (COLUNAS_DATA.has(c.replace(/\?+$/, '').trim()) ? i : -1))
+      .filter((i) => i >= 0),
+  )
+
+  const aoa: Array<Array<string | XLSX.CellObject | null>> = [
     csv.cabecalhoExcel,
-    ...csv.linhasExcel.map((r) => r.map((v) => (v === '' ? null : v))),
+    ...csv.linhasExcel.map((r) =>
+      r.map((v, i) => {
+        if (v === '') return null
+        if (indicesData.has(i)) {
+          const serial = serialExcel(v)
+          if (serial !== null) return { t: 'n' as const, v: serial, z: FORMATO_DATA_EXCEL }
+        }
+        return v
+      }),
+    ),
   ]
   const sheet = XLSX.utils.aoa_to_sheet(aoa)
   const book = XLSX.utils.book_new()

@@ -17,8 +17,27 @@ export type IngestError = {
   message: string
 }
 
+export type DivergenciaCampo = { campo: string; banco: unknown; planilha: unknown }
+
+export type AmostraVisita = {
+  os: number
+  dataExecucao: string
+  tecnico: string
+  // Só nas atualizações: colunas gravadas que mudariam. Vazio quando a diferença está num campo
+  // do content_hash que não é gravado (Início).
+  campos?: DivergenciaCampo[]
+}
+
+// Resultado de run(..., { dryRun: true }): o que a ingestão faria, sem gravar nada (ADR-026).
+export type SimulacaoIngest = {
+  periodoInicio: string
+  periodoFim: string
+  inserir: AmostraVisita[]
+  atualizar: AmostraVisita[]
+}
+
 export type IngestResult =
-  | { status: 'success'; counts: IngestCounts; warnings: IngestWarning }
+  | { status: 'success'; counts: IngestCounts; warnings: IngestWarning; simulacao?: SimulacaoIngest }
   | { status: 'failed'; error: string; errors?: IngestError[] }
 
 export type NormalizedRow = {

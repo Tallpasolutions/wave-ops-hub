@@ -14,6 +14,9 @@ import { users } from "./users";
 
 export type UploadStatus = "pending" | "processing" | "success" | "failed" | "duplicate";
 
+// ADR-026: 'coletor' é o upload enviado pelo coletor automático do Mac (POST /api/ingest/unetvale).
+export type UploadOrigem = "manual" | "coletor";
+
 export const uploads = pgTable(
   "uploads",
   {
@@ -37,6 +40,7 @@ export const uploads = pgTable(
     erros: integer("erros").notNull().default(0),
     errorLog: jsonb("error_log"),
     outrasEmpresas: jsonb("outras_empresas").$type<Record<string, number>>(),
+    origem: text("origem").$type<UploadOrigem>().notNull().default("manual"),
     uploadedAt: timestamp("uploaded_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

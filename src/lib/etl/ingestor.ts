@@ -8,7 +8,53 @@ import { fetchAllPages } from '@/lib/supabase/fetch-all'
 import { isUniqueViolation } from '@/lib/supabase/errors'
 import type { TechnicianRef, ReasonRef } from './matchers'
 import type { RawRow } from './schemas'
-import type { IngestResult, IngestCounts, IngestError, NormalizedRow } from './types'
+import type {
+  IngestResult,
+  IngestCounts,
+  IngestError,
+  NormalizedRow,
+  AmostraVisita,
+  DivergenciaCampo,
+} from './types'
+
+export type RunOptions = {
+  // Faz parse, filtro de empresa e comparação com o banco e devolve o que faria, sem gravar nada:
+  // nem visita, nem motivo, nem o registro do upload. É o portão do coletor (ADR-026).
+  dryRun?: boolean
+}
+
+const AMOSTRA_MAX = 20
+
+// Colunas comparadas na amostra de atualizações da simulação: as gravadas que derivam dos campos
+// do content_hash, mais o vínculo. Nomes iguais aos de buildDbRow.
+const COLUNAS_COMPARADAS = [
+  'finalidade',
+  'tipo_atendimento',
+  'cidade',
+  'sucesso',
+  'improdutiva',
+  'valor_recebido_unetvale',
+  'drop_usado',
+  'faixa_drop',
+  'conectores_usados',
+  'condominio',
+  'num_tecnicos',
+  'tecnico_raw',
+  'tecnico_id',
+] as const
+
+function mesmoValor(a: unknown, b: unknown): boolean {
+  const vazioA = a === null || a === undefined
+  const vazioB = b === null || b === undefined
+  if (vazioA || vazioB) return vazioA && vazioB
+  // PostgREST devolve numeric como string ("206.40"); a planilha normalizada traz number.
+  if (typeof a !== 'boolean' && typeof b !== 'boolean' && a !== '' && b !== '') {
+    const na = Number(a)
+    const nb = Number(b)
+    if (Number.isFinite(na) && Number.isFinite(nb)) return Math.abs(na - nb) < 0.005
+  }
+  return String(a) === String(b)
+}
 
 async function markFailed(
   uploadId: string,
@@ -98,18 +144,19 @@ export async function run(
   tenantId: string,
   _uploadedBy: string,
   supabase: SupabaseClient,
+  options: RunOptions = {},
 ): Promise<IngestResult> {
+  const dryRun = options.dryRun === true
+  const fail = async (error: string, errors: IngestError[]) => {
+    if (!dryRun) await markFailed(uploadId, error, errors, supabase)
+  }
+
   try {
     // 1. Parse
     const { rows, errors: parseErrors } = parseXlsx(buffer)
 
     if (rows.length === 0) {
-      await markFailed(
-        uploadId,
-        'Planilha inválida: nenhuma linha pôde ser processada',
-        parseErrors,
-        supabase,
-      )
+      await fail('Planilha inválida: nenhuma linha pôde ser processada', parseErrors)
       return {
         status: 'failed',
         error: 'Planilha inválida: nenhuma linha pôde ser processada',
@@ -134,7 +181,7 @@ export async function run(
     // Sem a config não há como saber quais empresas ficam: seguir gravaria as outras empresas.
     if (tenantRes.error) {
       const msg = `Falha ao carregar a configuração da empresa: ${tenantRes.error.message}`
-      await markFailed(uploadId, msg, parseErrors, supabase)
+      await fail(msg, parseErrors)
       return { status: 'failed', error: msg, errors: parseErrors }
     }
 
@@ -157,7 +204,7 @@ export async function run(
 
     if (linhasDoTenant.length === 0) {
       const msg = `Nenhuma linha desta planilha é da empresa. Empresas encontradas: ${Object.keys(outrasEmpresas).join(', ')}`
-      await markFailed(uploadId, msg, parseErrors, supabase)
+      await fail(msg, parseErrors)
       return { status: 'failed', error: msg, errors: parseErrors }
     }
 
@@ -192,7 +239,7 @@ export async function run(
     // completo geraria "duplicate key" em massa (o bug que este fix corrige).
     if (existingRes.error) {
       const msg = `Falha ao carregar visitas existentes para deduplicação: ${existingRes.error.message}`
-      await markFailed(uploadId, msg, parseErrors, supabase)
+      await fail(msg, parseErrors)
       return { status: 'failed', error: msg, errors: parseErrors }
     }
 
@@ -249,6 +296,10 @@ export async function run(
           const reason = matchReason(rawRow.Sucesso, reasonList)
           if (reason) {
             reasonId = reason.id
+          } else if (dryRun) {
+            // Sem insert: só informa que o motivo seria criado, uma vez por motivo.
+            const motivoTrimmed = rawRow.Sucesso.trim()
+            if (!newReasons.includes(motivoTrimmed)) newReasons.push(motivoTrimmed)
           } else {
             const motivoTrimmed = rawRow.Sucesso.trim()
             const { data: newReason } = await supabase
@@ -300,6 +351,25 @@ export async function run(
           row,
           message: err instanceof Error ? err.message : String(err),
         })
+      }
+    }
+
+    if (dryRun) {
+      const atualizar = await amostrarAtualizacoes(toUpdate.slice(0, AMOSTRA_MAX), tenantId, supabase)
+      return {
+        status: 'success',
+        counts,
+        warnings: {
+          unmatchedTechnicians: Array.from(unmatchedTechnicians),
+          newReasons,
+          outrasEmpresas,
+        },
+        simulacao: {
+          periodoInicio,
+          periodoFim,
+          inserir: toInsert.slice(0, AMOSTRA_MAX).map(({ data }) => amostraDe(data)),
+          atualizar,
+        },
       }
     }
 
@@ -369,7 +439,56 @@ export async function run(
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Erro desconhecido'
-    await markFailed(uploadId, message, [], supabase)
+    await fail(message, [])
     return { status: 'failed', error: message }
   }
+}
+
+type DbRowAmostra = {
+  os_num: number
+  data_execucao: string
+  tecnico_raw: string | null
+} & Record<string, unknown>
+
+function amostraDe(row: DbRowAmostra): AmostraVisita {
+  return { os: row.os_num, dataExecucao: row.data_execucao, tecnico: row.tecnico_raw ?? '' }
+}
+
+// Para cada atualização da amostra, mostra quais colunas gravadas mudariam — é o que permite ao
+// portão de dry-run separar mudança real da Unetvale de divergência sistemática do coletor.
+async function amostrarAtualizacoes(
+  amostra: Array<{ id: string; data: DbRowAmostra }>,
+  tenantId: string,
+  supabase: SupabaseClient,
+): Promise<AmostraVisita[]> {
+  if (amostra.length === 0) return []
+
+  const { data: atuais, error } = await supabase
+    .from('service_visits')
+    .select(['id', ...COLUNAS_COMPARADAS].join(', '))
+    .eq('tenant_id', tenantId)
+    .in(
+      'id',
+      amostra.map((a) => a.id),
+    )
+
+  const porId = new Map<string, Record<string, unknown>>()
+  if (!error) {
+    for (const v of (atuais ?? []) as unknown as Array<Record<string, unknown>>) {
+      porId.set(String(v.id), v)
+    }
+  }
+
+  return amostra.map(({ id, data }) => {
+    const atual = porId.get(id)
+    const campos: DivergenciaCampo[] = []
+    if (atual) {
+      for (const campo of COLUNAS_COMPARADAS) {
+        if (!mesmoValor(atual[campo], data[campo])) {
+          campos.push({ campo, banco: atual[campo] ?? null, planilha: data[campo] ?? null })
+        }
+      }
+    }
+    return { ...amostraDe(data), campos }
+  })
 }

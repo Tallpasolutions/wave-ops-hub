@@ -119,6 +119,7 @@ function makeServiceVisitsMock(
   mock.gte = chainFn
   mock.lte = chainFn
   mock.order = chainFn
+  mock.in = chainFn
 
   // A carga de existentes é paginada (fetchAllPages): .order('id').range(from, to).
   // Uma página com todos os existentes (< PAGE_SIZE) encerra o loop.
@@ -454,5 +455,102 @@ describe('ingestor.run — planilha com outras empresas (ADR-024)', () => {
     const result = await run('upload-1', makeXlsxBuffer(PLANILHA_MISTA), 'tenant-1', 'user-1', supabase)
 
     expect(result).toMatchObject({ status: 'failed' })
+  })
+})
+
+describe('ingestor.run — simulação (dryRun, ADR-026)', () => {
+  const VISITA_EXISTENTE = {
+    id: 'v-1',
+    content_hash: 'hash-antigo',
+    os_num: 12345,
+    data_execucao: '2026-04-01T00:00:00.000Z',
+    tecnico_id: null,
+    tecnico_raw: 'WAVE - João Silva',
+    finalidade: 'Instalação',
+    tipo_atendimento: 'Externo',
+    cidade: 'São Paulo',
+    sucesso: 'Sim',
+    improdutiva: false,
+    valor_recebido_unetvale: '100.00',
+    drop_usado: null,
+    faixa_drop: null,
+    conectores_usados: null,
+    condominio: false,
+    num_tecnicos: null,
+  }
+
+  it('conta o que inseriria e não grava visita nem o registro do upload', async () => {
+    const visitsInsert = vi.fn()
+    const uploadsUpdate = vi.fn()
+    const supabase = {
+      from: makeMockFrom({ visitsInsert, uploadsUpdate }),
+    } as unknown as SupabaseClient
+
+    const result = await run('upload-1', makeXlsxBuffer([BASE_ROW]), 'tenant-1', 'user-1', supabase, {
+      dryRun: true,
+    })
+
+    expect(result.status).toBe('success')
+    if (result.status === 'success') {
+      expect(result.counts.inseridas).toBe(1)
+      expect(result.simulacao?.inserir).toEqual([
+        { os: 12345, dataExecucao: expect.any(String), tecnico: 'WAVE - João Silva' },
+      ])
+    }
+    expect(visitsInsert).not.toHaveBeenCalled()
+    expect(uploadsUpdate).not.toHaveBeenCalled()
+  })
+
+  it('informa o motivo novo sem criá-lo', async () => {
+    const reasonsMock = makeReasonsWithInsert([], { id: 'r-1', motivo_original: 'Não - Motivo Novo' })
+    const base = makeMockFrom()
+    const supabase = {
+      from: vi.fn((t: string) => (t === 'reasons' ? reasonsMock : base(t))),
+    } as unknown as SupabaseClient
+
+    const linhas = [
+      { ...BASE_ROW, Sucesso: 'Não - Motivo Novo' },
+      { ...BASE_ROW, OS: 12346, Sucesso: 'Não - Motivo Novo' },
+    ]
+    const result = await run('upload-1', makeXlsxBuffer(linhas), 'tenant-1', 'user-1', supabase, {
+      dryRun: true,
+    })
+
+    expect(result.status).toBe('success')
+    if (result.status === 'success') expect(result.warnings.newReasons).toEqual(['Não - Motivo Novo'])
+    expect(reasonsMock.insert).not.toHaveBeenCalled()
+  })
+
+  it('mostra quais colunas gravadas mudariam numa atualização, sem atualizar', async () => {
+    const visitsUpdate = vi.fn()
+    const supabase = {
+      from: makeMockFrom({ existingVisits: [VISITA_EXISTENTE], visitsUpdate }),
+    } as unknown as SupabaseClient
+
+    const result = await run('upload-1', makeXlsxBuffer([BASE_ROW]), 'tenant-1', 'user-1', supabase, {
+      dryRun: true,
+    })
+
+    expect(result.status).toBe('success')
+    if (result.status === 'success') {
+      expect(result.counts.atualizadas).toBe(1)
+      const campos = result.simulacao?.atualizar[0]?.campos ?? []
+      expect(campos).toEqual([{ campo: 'valor_recebido_unetvale', banco: '100.00', planilha: 120 }])
+    }
+    expect(visitsUpdate).not.toHaveBeenCalled()
+  })
+
+  it('falha na simulação não marca o upload como falho', async () => {
+    const uploadsUpdate = vi.fn()
+    const supabase = {
+      from: makeMockFrom({ tenantError: { message: 'permission denied' }, uploadsUpdate }),
+    } as unknown as SupabaseClient
+
+    const result = await run('upload-1', makeXlsxBuffer([BASE_ROW]), 'tenant-1', 'user-1', supabase, {
+      dryRun: true,
+    })
+
+    expect(result).toMatchObject({ status: 'failed' })
+    expect(uploadsUpdate).not.toHaveBeenCalled()
   })
 })

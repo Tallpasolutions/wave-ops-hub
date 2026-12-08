@@ -20,3 +20,4 @@ export * from "./homologacao-classifications";
 export * from "./iqi-snapshots";
 export * from "./unetvale-alteracoes";
 export * from "./aprovacao";
+export * from "./coleta";

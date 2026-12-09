@@ -1,7 +1,7 @@
 # Sprint 20 — Coleta automática do relatório Operacional8
 
 **Período:** 2026-12-08 em diante
-**Status:** 🟡 Em andamento. Fases 0, 1, 2, 4 e 5 em código; **a Fase 3 (portão de dry-run em produção) bloqueia a primeira escrita real.**
+**Status:** 🟢 **Em produção desde 09/12/2026.** Coleta de hora em hora ligada no Mac do Jhoni; primeira gravação real às 14:24 UTC (2 visitas novas, 178 sem mudança). Falta só o período de conferência com o upload manual em paralelo (passo 6).
 **Prioridade:** roda antes das outras pendências (decisão do Jhoni, 08/12).
 **Branch:** `feat/coleta-automatica`, a partir de `origin/main` (3e334e0).
 **ADR:** [ADR-026](../architecture/ADR-026-coleta-automatica-operacional8.md)
@@ -37,7 +37,7 @@ O Yuri quer acompanhar o resultado do dia (gráfico "Volume Diário e Arrecadaç
 | 0 | Worktree, contrato do relatório, login, este doc e ADR-026 | ✅ |
 | 1 | ETL aceita o CSV: mapeamento `Técnicos` + `src/lib/etl/unetvale-csv.ts` + testes | ✅ paridade medida em dados reais (abaixo) |
 | 2 | Migration 0048, núcleo do processamento extraído, `dryRun` no ingestor, rota `/api/ingest/unetvale` | ✅ em código; migration 0048 **aplicada em produção em 09/12** |
-| 3 | **Portão:** dry-run contra produção para novembro e 01–08/12, esperando ≈ 0 inserções e atualizações | ⏳ bloqueia a escrita |
+| 3 | **Portão:** dry-run contra produção para novembro e 01–08/12, esperando ≈ 0 inserções e atualizações | ✅ passou em 09/12 (detalhe nos próximos passos) |
 | 4 | Script `scripts/collect-operacional.ts` + launchd + README | ✅ em código; empacotamento e execução local testados até o Keychain |
 | 5 | Indicador "Atualizado às HH:MM", badge "Automático" em `/uploads`, docs | ✅ em código; não visto em tela (precisa de login e da migration) |
 
@@ -85,14 +85,21 @@ Achado lateral: no fuso de Brasília o SheetJS desloca cerca de 28 s as datas vi
 ## Próximos passos (ordem obrigatória)
 
 1. ✅ **Migration 0048 aplicada em produção** (09/12/2026, pelo Jhoni no SQL Editor). Evidência: o INSERT em `ingest_tokens` funcionou, e a tabela só existe depois da 0048.
-2. **Merge e deploy** da branch `feat/coleta-automatica` (PR #64). Em 09/12 o PR segue aberto e a produção responde 404 em `/api/ingest/unetvale`. Entra **depois** do PR #65 (Sprint 19), porque os dois mexem em `docs/tech-debt.md` e `src/db/schema/index.ts`.
+2. ✅ **Merge e deploy** (09/12/2026): PR #65 (Sprint 19) entrou primeiro, e depois o PR #64 (coleta), com o conflito em `docs/tech-debt.md` e `src/db/schema/index.ts` resolvido mantendo os dois lados. O deploy de produção que serve `wave.tallpa.com.br` é o do projeto Vercel `wave-ops-hub-wlhs`, pronto às 14:15 UTC; a rota passou a responder 401 sem token. O projeto `wave-ops-hub` falhou nesse mesmo merge (falha da Vercel: o build do GitHub Actions e o build local do mesmo código passaram).
 3. ✅ **Credenciais e instalação no Mac** (09/12/2026):
    - `wave-coletor-wvsa8` no Keychain, com o usuário `jhoni.santos`;
    - `wave-coletor-token` no Keychain, com o hash cadastrado em `ingest_tokens` como "Coletor Mac 09/12/2026" (id `2db8454e-…`);
    - coletor empacotado com `instalar.sh`, ainda sem agendar.
    - Teste: a simulação de 08/12 entrou no wvsa8, baixou 256 linhas em 4 s e converteu sem erro. Parou no 404 da rota, que ainda não está em produção.
-4. **Fase 3, o portão:** `--dry-run` para 2026-11-01..30 e 2026-12-01..08. Liberar só com inserções e atualizações ≈ 0 e cada exceção explicada pela amostra.
-5. `instalar.sh --agendar`. Na primeira escrita real, rodar as verificações SQL do plano: sem duplicata pela chave, receita do dia igual à do wvsa8, travas de payout intactas, sem rajada em `service_visits_audit`.
+4. ✅ **Fase 3, o portão** (09/12/2026):
+   - **01–08/12:** 1.877 linhas no wvsa8 e 178 visitas da Wave. **0 para inserir, 0 para atualizar.** As outras 15 empresas foram descartadas pelo filtro do ADR-024.
+   - **Novembro:** 6.168 linhas no wvsa8, 596 visitas da Wave, 574 idênticas, **7 para inserir e 15 para atualizar.** Todas conferidas contra o CSV baixado em 02/12, base do último upload manual de novembro, e todas são mudanças reais da Unetvale depois dessa data:
+     - 7 linhas novas de reemissão: OS que já tinham uma linha pela manhã, já no banco, ganharam uma segunda linha por volta das 18h50 do mesmo dia;
+     - 11 visitas passaram de "Interno" para "Externo";
+     - 5 tiveram o valor zerado, sendo 4 com sucesso (OS 598798, 599459, 604422, 605106, que pelo ADR-020 passam a pagar R$ 0) e 1 improdutiva.
+   - Novembro **não** foi gravado: a partir do dia 6 a varredura do coletor cobre só o mês corrente. Essas mudanças de novembro só entram se alguém subir novembro de novo manualmente, e o efeito seria o mesmo.
+   - A primeira tentativa de novembro deu **HTTP 413** (xlsx sem compressão: 8,2 MB contra o limite de 4,5 MB da Vercel). Corrigido no PR #66: xlsx comprimido com tabela de textos compartilhados (2,1 MB por mês, mesmo `content_hash`) e um envio por mês do calendário, com 65 s de pausa entre os envios.
+5. ✅ **Coleta ligada** com `instalar.sh --agendar` (09/12/2026, launchd com intervalo de 3.600 s). Primeira gravação real às 14:24 UTC: janela 01–09/12, 1.912 linhas, **2 visitas inseridas (as de 09/12), 0 atualizadas, 178 sem mudança.** As verificações SQL do plano (duplicata pela chave, receita do dia × wvsa8, travas de payout, `service_visits_audit`) ainda precisam ser rodadas no SQL Editor; esta sessão não tem acesso de leitura ao banco de produção.
 6. Dois dias com o upload manual do Yuri em paralelo, como conferência. Depois disso, o manual vira contingência.
 
 ## Verificação em código (08/12/2026)

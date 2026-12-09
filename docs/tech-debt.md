@@ -384,7 +384,7 @@ e o `SetPasswordDialog`, ajustando o escopo de tenant (o painel admin é cross-t
 
 ---
 
-### 032 — Mojibake do Excel do Mac nunca reparado fica no histórico
+### 038 — Mojibake do Excel do Mac nunca reparado fica no histórico
 **Identificado em:** Sprint 20 (coleta automática)
 **Onde:** `service_visits` (tecnico_raw, subterraneo_aereo e outros textos), `src/lib/etl/encoding.ts`
 **Por quê:** O Excel do Mac lê o CSV da Unetvale como Mac Roman. `repairMojibake` repara "Ã©" e similares, mas não acento depois de maiúscula ("TÈcnico", "AÈreo") nem Á/Ç maiúsculos (viram "¡"/"«"). Esse texto está gravado assim desde o início. O coletor reproduz a mesma leitura de propósito, porque decodificar certo mudaria o `content_hash` e regravaria todas as visitas.
@@ -392,7 +392,7 @@ e o `SetPasswordDialog`, ajustando o escopo de tenant (o painel admin é cross-t
 **Esforço estimado:** M (migração de dados que corrige o texto e recalcula o `content_hash` na mesma transação, e depois troca o coletor para Windows-1252 legítimo)
 **Quando idealmente resolver:** Depois de semanas de coleta automática estável, com o upload manual já aposentado.
 
-### 033 — Upload manual processado fora de UTC deslocaria as datas
+### 039 — Upload manual processado fora de UTC deslocaria as datas
 **Identificado em:** Sprint 20 (coleta automática)
 **Onde:** `src/lib/etl/date.ts` (`parseSheetDate` monta a data no fuso do processo) e o SheetJS (datas de serial usam a hora local média de São Paulo antes de 1914, cerca de 28 s de desvio)
 **Por quê:** Em produção a ingestão roda na Vercel, em UTC, e tudo bate. Rodar o ingestor numa máquina em BRT (script local, outro host) gravaria `data_execucao` +3h, que faz parte da chave natural, e duplicaria as visitas.

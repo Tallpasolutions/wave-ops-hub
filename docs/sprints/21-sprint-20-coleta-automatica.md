@@ -36,7 +36,7 @@ O Yuri quer acompanhar o resultado do dia (gráfico "Volume Diário e Arrecadaç
 |---|---|---|
 | 0 | Worktree, contrato do relatório, login, este doc e ADR-026 | ✅ |
 | 1 | ETL aceita o CSV: mapeamento `Técnicos` + `src/lib/etl/unetvale-csv.ts` + testes | ✅ paridade medida em dados reais (abaixo) |
-| 2 | Migration 0048, núcleo do processamento extraído, `dryRun` no ingestor, rota `/api/ingest/unetvale` | ✅ em código; migration **não aplicada** |
+| 2 | Migration 0048, núcleo do processamento extraído, `dryRun` no ingestor, rota `/api/ingest/unetvale` | ✅ em código; migration 0048 **aplicada em produção em 09/12** |
 | 3 | **Portão:** dry-run contra produção para novembro e 01–08/12, esperando ≈ 0 inserções e atualizações | ⏳ bloqueia a escrita |
 | 4 | Script `scripts/collect-operacional.ts` + launchd + README | ✅ em código; empacotamento e execução local testados até o Keychain |
 | 5 | Indicador "Atualizado às HH:MM", badge "Automático" em `/uploads`, docs | ✅ em código; não visto em tela (precisa de login e da migration) |
@@ -84,9 +84,13 @@ Achado lateral: no fuso de Brasília o SheetJS desloca cerca de 28 s as datas vi
 
 ## Próximos passos (ordem obrigatória)
 
-1. **Aplicar `supabase/migrations/0048_coleta_automatica.sql`** no SQL Editor e rodar as consultas de conferência do fim do arquivo. O código tolera a migration pendente (o indicador some e `/uploads` lista sem filtro), mas a rota precisa das tabelas.
-2. **Merge e deploy** da branch `feat/coleta-automatica`.
-3. **Credenciais e instalação** no Mac, conforme [`scripts/coletor/README.md`](../../scripts/coletor/README.md): item `wave-coletor-wvsa8` no Keychain, `gerar-token.sh` + o INSERT do hash no SQL Editor, `instalar.sh` sem agendar.
+1. ✅ **Migration 0048 aplicada em produção** (09/12/2026, pelo Jhoni no SQL Editor). Evidência: o INSERT em `ingest_tokens` funcionou, e a tabela só existe depois da 0048.
+2. **Merge e deploy** da branch `feat/coleta-automatica` (PR #64). Em 09/12 o PR segue aberto e a produção responde 404 em `/api/ingest/unetvale`. Entra **depois** do PR #65 (Sprint 19), porque os dois mexem em `docs/tech-debt.md` e `src/db/schema/index.ts`.
+3. ✅ **Credenciais e instalação no Mac** (09/12/2026):
+   - `wave-coletor-wvsa8` no Keychain, com o usuário `jhoni.santos`;
+   - `wave-coletor-token` no Keychain, com o hash cadastrado em `ingest_tokens` como "Coletor Mac 09/12/2026" (id `2db8454e-…`);
+   - coletor empacotado com `instalar.sh`, ainda sem agendar.
+   - Teste: a simulação de 08/12 entrou no wvsa8, baixou 256 linhas em 4 s e converteu sem erro. Parou no 404 da rota, que ainda não está em produção.
 4. **Fase 3, o portão:** `--dry-run` para 2026-11-01..30 e 2026-12-01..08. Liberar só com inserções e atualizações ≈ 0 e cada exceção explicada pela amostra.
 5. `instalar.sh --agendar`. Na primeira escrita real, rodar as verificações SQL do plano: sem duplicata pela chave, receita do dia igual à do wvsa8, travas de payout intactas, sem rajada em `service_visits_audit`.
 6. Dois dias com o upload manual do Yuri em paralelo, como conferência. Depois disso, o manual vira contingência.

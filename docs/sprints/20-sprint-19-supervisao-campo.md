@@ -2,7 +2,7 @@
 
 **Período:** 2026-09-18 em diante
 **Status:** 🟢 Código pronto para PR (09/12/2026) — Fases 0 a 7 concluídas; a Fase 8 (E2E) segue bloqueada pelo tech-debt 037, que não é regressão desta sprint.
-**Migrations:** 0042 aplicada em produção em 18/09/2026 (conferência de triggers bateu com o pré). **0043, 0044 e 0045 precisam estar aplicadas antes do deploy** — confirmar no SQL Editor.
+**Migrations:** ✅ 0042, 0043, 0044 e 0045 todas aplicadas em produção. A 0042 foi em 18/09/2026, com a conferência de triggers batendo com o pré; as outras três tiveram a aplicação confirmada pelo Jhoni em 09/12/2026. O deploy não depende de mais nenhuma alteração de banco.
 **Produção:** o módulo entra desligado. Sem a flag do tenant, rotas e actions devolvem 404 (`requireSupervisaoCampo`); ligar a flag é o rollout da Fase 8.
 **Origem:** O papel `tenant_supervisor` existe desde a Sprint 9 mas é somente leitura. A Wave
 quer a supervisão de campo como processo registrado: agendar, executar com checklist e fotos,
@@ -67,7 +67,7 @@ módulo poderia vazar para o técnico. Regra vinculante: **nenhuma chamada a
 | # | Fase | Entrega | Estado |
 |---|---|---|---|
 | **0** | Decisão | ADR-022, glossário, este doc | ✅ concluída |
-| **1** | Banco | Migration 0042 + rollback + 4 schemas Drizzle | ✅ concluída — 0042 aplicada em 18/09; 0043–0045 vieram nas fases seguintes |
+| **1** | Banco | Migration 0042 + rollback + 4 schemas Drizzle | ✅ concluída — 0042 a 0045 aplicadas em produção (confirmado em 09/12) |
 | **2** | Lógica pura | `score.ts`, `status.ts`, `parecer.ts` + testes | ✅ concluída — 37 testes novos, 355 no total |
 | **3** | Flag e gates | `features.ts`, `guard.ts`, `notifySupervisorUser`, props nos 5 arquivos existentes | ✅ concluída (`1a0871b`) |
 | **4** | Gestor: checklist | CRUD do template em `/supervisoes/checklist` | ✅ concluída |

@@ -384,6 +384,157 @@ e o `SetPasswordDialog`, ajustando o escopo de tenant (o painel admin é cross-t
 
 ---
 
+### 032 — Ambiente local quebra em silêncio por três armadilhas conhecidas
+**Identificado em:** Sprint 19 (2026-09-18), durante o QA da Fase 3
+**Onde:** `.env.local`, `public/sw.js`, dev server
+
+Três coisas que custaram horas de diagnóstico porque **nenhuma delas dá mensagem de erro
+útil** — todas aparecem como `ChunkLoadError` ou tela que não carrega:
+
+1. **Dois dev servers ao mesmo tempo.** Rodar `pnpm dev` com um servidor já de pé faz o Next
+   desviar para a 3001 e avisar numa linha fácil de perder
+   (`Port 3000 is in use ... using 3001 instead`). Os dois passam a escrever no mesmo `.next`:
+   um apaga os chunks que o outro está servindo. Agrava porque `middleware.ts` e
+   `redirect.ts` têm a porta **3000 fixa** no código — na 3001, metade dos links joga para
+   uma porta morta.
+2. **`NEXT_PUBLIC_ROOT_DOMAIN` com o valor de produção no `.env.local`.** Os dois arquivos
+   acima decidem "estou em dev?" comparando com a string exata `localhost`. Com
+   `tallpa.com.br`, o app monta URL `https` sem porta e concatena com o host local, gerando
+   `wave.localhost.tallpa.com.br` (ERR_NAME_NOT_RESOLVED). O valor correto está em
+   `.env.example:56` e em `docs/manual-steps/dev-local-subdomains.md`.
+3. **Service worker servindo bundle antigo.** `public/sw.js` cacheia `_next/static`
+   cache-first, e variáveis `NEXT_PUBLIC_*` ficam **embutidas no bundle**. Trocar o `.env.local`
+   e reiniciar não basta: o navegador continua com o valor velho até o SW ser removido
+   (DevTools → Application → Clear site data, ou aba anônima).
+
+**Impacto se não resolver:** nenhum em produção — é fricção de desenvolvimento. Mas
+reincidente e cara: consumiu boa parte de uma sessão de QA.
+**Mitigação adotada:** `.claude/launch.json` para subir uma única instância gerenciada na
+3000. Diagnóstico confiável de duplicata: `ps -eo pid,command | grep next-server` (uma linha
+por servidor; `lsof -ti:3000` engana porque conta conexões do navegador).
+**Ideia de resolução:** aviso no boot quando `NEXT_PUBLIC_ROOT_DOMAIN !== 'localhost'` e
+`NODE_ENV === 'development'`; e registrar o SW só em produção.
+**Esforço:** S
+
+### 033 — `src/lib/auth/` estava sem nenhum teste
+**Identificado em:** Sprint 19 (2026-09-18)
+**Onde:** `src/lib/auth/`
+
+O bug 034 (abaixo) sobreviveu desde a Sprint 9 porque `buildPostLoginUrl` — a função que
+decide para onde cada papel vai depois de entrar — não tinha cobertura alguma. Criado
+`src/lib/auth/__tests__/redirect.test.ts`, mas `permissions.ts`, `session.ts` e
+`set-password.ts` seguem sem teste.
+**Impacto se não resolver:** regressão de acesso passa despercebida, e ela falha em silêncio
+(o usuário só vê o login recarregando).
+**Esforço:** S
+
+### 034 — Supervisor não conseguia logar (RESOLVIDO na Sprint 19)
+**Identificado em:** Sprint 19 (2026-09-18) · **Corrigido em:** `1956b66`
+**Onde:** `src/lib/auth/redirect.ts`
+
+`buildPostLoginUrl` só tratava `tenant_technician`; o supervisor caía no `return` genérico,
+ia para `/dashboard`, era recusado por `(manager)/layout.tsx` e voltava ao login **sem
+mensagem nenhuma**, em laço. O papel nasceu na migration 0009 e a função nunca foi
+atualizada. **Afetava produção**, não só o ambiente local.
+**Pendente:** verificação ponta a ponta com um supervisor real logando — a correção está
+coberta por teste unitário, mas o ambiente local não permitiu fechar o QA.
+
+### 035 — `fmtPts` duplicado em 6 arquivos do portal do técnico
+**Identificado em:** Sprint 19 (2026-09-19)
+**Onde:** `src/app/(technician)/` — `page.tsx`, `historico/page.tsx`,
+`historico/_components/HistoricoChart.tsx`, `aprovacoes/_components/AprovacaoPeriodo.tsx`,
+`visitas/page.tsx`, `visitas/_components/ContestarOs.tsx`
+
+Cada tela declara sua própria `const fmtPts = (n) => ...`. São idênticas hoje, mas é
+exatamente o padrão que já causou o vazamento de termo técnico nas telas da Wave (ver
+`src/lib/labels/` e o teste `ui-portugues.test.ts`): fórmula copiada diverge em silêncio.
+
+A `/minha-equipe` era pior — mostrava **reais** em vez de pontos, quebrando a convenção do
+glossário de que o portal do técnico não exibe símbolo de moeda. Corrigido na Sprint 19, com
+`fmtPts` movido para `src/app/(technician)/_lib/points.ts`, que já se declarava a "fórmula
+ÚNICA dos pontos".
+
+**Pendente:** trocar as 5 declarações locais restantes pelo import. Não foi feito junto para
+não misturar refactor com a entrega da sprint (CLAUDE.md §6).
+**Impacto se não resolver:** uma tela pode passar a arredondar ou rotular diferente das
+outras, e o técnico vê números que não batem entre si.
+**Esforço:** XS
+
+### 036 — Sessão derrubada por corrida de refresh (RESOLVIDO na Sprint 19)
+**Identificado em:** QA de 02/07/2026 como **C1 crítico** · **Reincidiu e foi corrigido em:**
+Sprint 19 (2026-09-19)
+**Onde:** `src/lib/supabase/middleware.ts`
+
+**Sintoma:** o gestor salva algo, a gravação funciona, e ele cai na tela de login. Ou, no
+relato original do QA, é expulso no meio do trabalho e entra em loop de login. Console:
+`AuthApiError: Invalid Refresh Token: Already Used`.
+
+**Causa raiz.** O access token expira; o middleware renova. Mas o router do Next dispara
+**várias requisições em paralelo** — prefetch por hover e por viewport — e cada uma executa o
+middleware. Todas tentam rotacionar o **mesmo** refresh token. Uma vence; as outras recebem
+`already used`. O middleware classificava isso como sessão irrecuperável e **limpava todos os
+cookies `sb-*`** — destruindo uma sessão que acabara de ser renovada com sucesso.
+
+A correção da Sprint 11 centralizou o refresh no middleware, o que estava certo mas foi
+insuficiente: o middleware roda **uma vez por requisição**, então centralizar não elimina a
+concorrência.
+
+**Correção (duas metades):**
+
+1. **`already used` deixou de ser terminal.** `classificarErroSessao` distingue `corrida` de
+   `terminal`. Em corrida, os cookies **não** são limpos: outra requisição já colocou um
+   token bom no navegador, e no pior caso só esta requisição passa sem usuário.
+   `not found` e `session not found` seguem terminais — aí limpar é o certo.
+2. **Prefetch não renova sessão.** `isPrefetchRequest` detecta `next-router-prefetch` e
+   `purpose: prefetch`, e o middleware retorna antes de tocar na sessão. Ataca a **causa** da
+   concorrência: prefetch é especulativo e não deveria mutar estado de sessão.
+
+**Verificado:** rota protegida continua devolvendo 307 com e sem cabeçalho de prefetch — o
+desvio não abre buraco, porque quem guarda a rota são os layouts, que rodam depois. 9 testes
+unitários cobrem a classificação e a detecção, incluindo o caso de código e texto
+discordando (onde a ordem errada reclassificaria corrida como terminal).
+
+**⚠️ Diagnóstico anterior estava errado.** Este item foi registrado como "rotação de refresh
+token dentro da Server Action". Era palpite. Medindo, o login e o redirect funcionam
+perfeitamente — o que quebrava era a corrida entre requisições concorrentes, que já estava
+documentada como C1 desde julho e nunca fora de fato resolvida.
+
+**Pendente:** confirmar em produção que o gestor deixa de ser expulso. O sintoma aparece
+depois de a sessão passar de uma hora, então só uso real fecha o caso.
+
+
+### 037 — A suíte E2E não passa: a senha do usuário de teste técnico está errada
+**Identificado em:** Sprint 19 (2026-09-19) · **Onde:** `.env.local` (`PLAYWRIGHT_TECHNICIAN_*`)
+
+`loginAs('technician')` recebe **HTTP 400** do Supabase e a tela mostra *"E-mail ou senha
+inválidos."*. Como quase toda spec começa logando como técnico, a suíte inteira aparenta
+estar quebrada — mas é só a credencial.
+
+Diagnosticado com um spec temporário que capturou a resposta do endpoint de auth, a URL final
+e os cookies. Resultado lado a lado:
+
+| Papel | Auth | Onde para |
+|---|---|---|
+| `manager` | 200 | `/dashboard` ✅ |
+| `technician` | **400** | volta para `/login` com erro ❌ |
+
+**Correção:** acertar `PLAYWRIGHT_TECHNICIAN_EMAIL` / `PLAYWRIGHT_TECHNICIAN_PASSWORD` no
+`.env.local`, ou redefinir a senha desse usuário pelo painel do gestor
+(`/equipe/tecnicos/[id]`, que tem o diálogo de senha). `PLAYWRIGHT_SUPERVISOR_*` ainda não
+existe e precisa ser criado para os 2 testes do portal do supervisor.
+
+**⚠️ Diagnóstico anterior estava errado.** Este item primeiro registrou "a sessão não
+sobrevive ao redirect pós-login", associando ao item 036. Era palpite: o login do gestor
+funciona perfeitamente, cookie e tudo. O que confirmou foi medir, não deduzir.
+
+**Impacto real:** menor do que parecia. A suíte não roda hoje, mas por configuração — não há
+defeito de produto por trás.
+
+**Lição:** credencial de teste vencida derruba a suíte inteira com um sintoma que parece
+grave. Vale um teste que valide as credenciais e falhe com mensagem clara, em vez de 29
+timeouts.
+**Esforço:** XS para destravar.
+
 ### 038 — Mojibake do Excel do Mac nunca reparado fica no histórico
 **Identificado em:** Sprint 20 (coleta automática)
 **Onde:** `service_visits` (tecnico_raw, subterraneo_aereo e outros textos), `src/lib/etl/encoding.ts`

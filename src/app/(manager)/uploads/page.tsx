@@ -14,7 +14,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import type { UploadStatus } from '@/db/schema'
+import type { UploadOrigem, UploadStatus } from '@/db/schema'
 
 export const dynamic = 'force-dynamic'
 
@@ -29,6 +29,21 @@ type UploadRow = {
   ignoradas: number
   erros: number
   uploaded_at: string
+  origem?: UploadOrigem
+}
+
+type FiltroOrigem = 'todos' | UploadOrigem
+
+const FILTROS: Array<{ valor: FiltroOrigem; rotulo: string }> = [
+  { valor: 'todos', rotulo: 'Todos' },
+  { valor: 'manual', rotulo: 'Manuais' },
+  { valor: 'coletor', rotulo: 'Automáticos' },
+]
+
+const COLUNAS = 'id, file_name, status, periodo_inicio, periodo_fim, total_linhas, inseridas, ignoradas, erros, uploaded_at'
+
+function lerFiltro(valor: string | undefined): FiltroOrigem {
+  return valor === 'manual' || valor === 'coletor' ? valor : 'todos'
 }
 
 function formatDate(iso: string | null): string {
@@ -69,16 +84,37 @@ function StatusBadge({ status }: { status: UploadStatus }) {
   )
 }
 
-export default async function UploadsPage() {
+export default async function UploadsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ origem?: string }>
+}) {
   const user = await getCurrentUser()
   if (!user) return null
+  const filtro = lerFiltro((await searchParams).origem)
 
   const supabase = await createSupabaseServerClient()
-  const { data: uploads } = await supabase
+  let consulta = supabase
     .from('uploads')
-    .select('id, file_name, status, periodo_inicio, periodo_fim, total_linhas, inseridas, ignoradas, erros, uploaded_at')
+    .select(`${COLUNAS}, origem`)
     .eq('tenant_id', user.tenantId!)
     .order('uploaded_at', { ascending: false })
+  if (filtro !== 'todos') consulta = consulta.eq('origem', filtro)
+  const resultado = await consulta
+  let uploads = resultado.data as UploadRow[] | null
+  const error = resultado.error
+
+  // Banco ainda sem a coluna origem (migration 0048 pendente): lista como antes, sem filtro.
+  // PostgREST falha em silêncio com coluna inexistente e a tela diria "nenhum upload".
+  const semOrigem = Boolean(error)
+  if (semOrigem) {
+    const legado = await supabase
+      .from('uploads')
+      .select(COLUNAS)
+      .eq('tenant_id', user.tenantId!)
+      .order('uploaded_at', { ascending: false })
+    uploads = legado.data as UploadRow[] | null
+  }
 
   return (
     <div className="p-4 lg:p-8">
@@ -96,6 +132,24 @@ export default async function UploadsPage() {
           </Button>
         </Link>
       </div>
+
+      {!semOrigem && (
+        <div className="mb-4 flex gap-1.5">
+          {FILTROS.map((f) => (
+            <Link
+              key={f.valor}
+              href={f.valor === 'todos' ? '/uploads' : `/uploads?origem=${f.valor}`}
+              className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+                filtro === f.valor
+                  ? 'bg-[rgba(30,107,255,0.12)] text-[var(--blue)]'
+                  : 'text-[var(--text-3)] hover:bg-white/5'
+              }`}
+            >
+              {f.rotulo}
+            </Link>
+          ))}
+        </div>
+      )}
 
       <div className="overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--bg-1)]">
         <Table>
@@ -119,7 +173,7 @@ export default async function UploadsPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {(uploads as UploadRow[] | null)?.map((u) => (
+            {uploads?.map((u) => (
               <TableRow
                 key={u.id}
                 className="cursor-pointer border-[var(--line)] transition-colors hover:bg-white/3"
@@ -127,6 +181,11 @@ export default async function UploadsPage() {
                 <TableCell>
                   <Link href={`/uploads/${u.id}`} className="block">
                     <p className="font-medium text-[var(--text)]">{u.file_name}</p>
+                    {u.origem === 'coletor' && (
+                      <span className="mt-0.5 inline-flex items-center rounded-full bg-[rgba(0,212,255,0.10)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--cyan)]">
+                        Automático
+                      </span>
+                    )}
                   </Link>
                 </TableCell>
                 <TableCell className="font-mono text-xs text-[var(--text-2)]">

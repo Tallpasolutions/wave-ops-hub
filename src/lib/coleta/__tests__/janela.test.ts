@@ -1,5 +1,32 @@
 import { describe, it, expect } from 'vitest'
-import { calcularJanela, hojeNoFuso, somarDias, inicioDoMes } from '../janela'
+import { calcularJanela, hojeNoFuso, somarDias, inicioDoMes, dividirPorMes } from '../janela'
+
+describe('dividirPorMes', () => {
+  it('janela dentro de um mês fica inteira', () => {
+    expect(dividirPorMes('2026-12-07', '2026-12-08')).toEqual([{ inicio: '2026-12-07', fim: '2026-12-08' }])
+  })
+
+  it('varredura do dia 5 vira um envio por mês, virando o ano', () => {
+    expect(dividirPorMes('2026-12-01', '2027-01-05')).toEqual([
+      { inicio: '2026-12-01', fim: '2026-12-31' },
+      { inicio: '2027-01-01', fim: '2027-01-05' },
+    ])
+  })
+
+  it('ontem + hoje no dia 1 também se divide', () => {
+    expect(dividirPorMes('2026-11-30', '2026-12-01')).toEqual([
+      { inicio: '2026-11-30', fim: '2026-11-30' },
+      { inicio: '2026-12-01', fim: '2026-12-01' },
+    ])
+  })
+
+  it('fevereiro termina no dia certo', () => {
+    expect(dividirPorMes('2027-02-10', '2027-03-02')).toEqual([
+      { inicio: '2027-02-10', fim: '2027-02-28' },
+      { inicio: '2027-03-01', fim: '2027-03-02' },
+    ])
+  })
+})
 
 const AGORA = new Date('2026-12-08T15:00:00Z')
 

@@ -28,6 +28,20 @@ export function inicioDoMes(iso: string, mesesAtras = 0): string {
   return new Date(Date.UTC(ano, mes - 1 - mesesAtras, 1, 12)).toISOString().slice(0, 10)
 }
 
+// Um envio por mês do calendário: o mês inteiro de todas as empresas já ocupa metade do limite
+// de 4,5 MB por requisição da Vercel, e a varredura até o dia 5 pega dois meses.
+export function dividirPorMes(inicio: string, fim: string): Array<{ inicio: string; fim: string }> {
+  const partes: Array<{ inicio: string; fim: string }> = []
+  let atual = inicio
+  while (atual <= fim) {
+    const ultimoDoMes = somarDias(inicioDoMes(atual, -1), -1)
+    const fimParte = ultimoDoMes < fim ? ultimoDoMes : fim
+    partes.push({ inicio: atual, fim: fimParte })
+    atual = somarDias(fimParte, 1)
+  }
+  return partes
+}
+
 // De hora em hora basta ontem + hoje. Uma vez por dia, ou depois de um dia sem sucesso (Mac
 // desligado, fora da VPN), busca o mês inteiro para pegar o que a Unetvale corrigiu depois.
 // Até o dia 5 inclui o mês anterior, que ainda recebe ajuste de valor; as travas por payout

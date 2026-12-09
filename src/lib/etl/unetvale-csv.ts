@@ -167,5 +167,10 @@ export function operacionalCsvToXlsx(csv: OperacionalCsv): Buffer {
   const sheet = XLSX.utils.aoa_to_sheet(aoa)
   const book = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(book, sheet, 'Relatorio')
-  return Buffer.from(XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as ArrayBuffer)
+  // Comprimido e com tabela de textos compartilhados: sem isso o mês inteiro de todas as empresas
+  // passa do limite de 4,5 MB por requisição da Vercel (HTTP 413 em 09/12/2026 com novembro).
+  // Medido com 6.505 linhas reais: 8,2 MB cru, 2,1 MB assim, mesmo content_hash em todas.
+  return Buffer.from(
+    XLSX.write(book, { type: 'buffer', bookType: 'xlsx', compression: true, bookSST: true }) as ArrayBuffer,
+  )
 }

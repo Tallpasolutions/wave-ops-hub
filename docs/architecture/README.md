@@ -31,6 +31,8 @@ Esta pasta contém todas as decisões arquiteturais tomadas no projeto. Cada ADR
 | [ADR-021](./ADR-021-alteracoes-unetvale-garantia.md) | Registro e notificação de alterações de valor da Unetvale (OS de garantia) | Aceito |
 | [ADR-022](./ADR-022-supervisao-de-campo.md) | Supervisão de Campo como módulo isolado do cálculo | Aceito |
 | [ADR-023](./ADR-023-supervisor-sem-vinculo-tecnico.md) | Supervisor não é obrigatoriamente um técnico | Aceito |
+| [ADR-024](./ADR-024-filtro-outras-empresas.md) | Planilha com outras empresas: filtro por lista de permissão na ingestão | Aceito |
+| [ADR-025](./ADR-025-node-24.md) | Runtime Node.js 24 | Aceito |
 
 ### Onde cada ADR toca o cálculo de payout
 

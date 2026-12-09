@@ -345,6 +345,31 @@ funciona — e não tem como devolver acesso a um gestor travado sem ir ao paine
 e o `SetPasswordDialog`, ajustando o escopo de tenant (o painel admin é cross-tenant).
 **Quando idealmente resolver:** na próxima passada pelo painel Tallpa.
 
+### 029 — "Motivo principal" do dashboard calcula a porcentagem só sobre o top 8
+**Identificado em:** 2026-11-04, conferindo outubro/2026 com o material do gestor
+**Onde:** `src/app/(manager)/dashboard/_components/ReasonsFailure.tsx` (`total` soma só as linhas recebidas) + `aggregate.ts` (`slice(0, 8)`)
+**Por quê:** o texto diz "X% das não-conclusões", mas a base são os 8 motivos exibidos, não todas as não-conclusões.
+**Impacto se não resolver:** a porcentagem sai maior que a real em todos os meses. Em outubro a tela mostra 42% (72/171) e o real é 36,7% (72/196); em junho, 64,0% contra 57,2%.
+**Esforço estimado pra resolver:** XS — expor o total de não-conclusões com motivo no agregado e usar como base.
+**Quando idealmente resolver:** antes do próximo material comparado com a Unetvale.
+**Status:** correção aplicada em `fix/dashboard-base-motivo-principal`, com a base em todas as não-conclusões do período. Mover para "Itens resolvidos" quando verificado em produção.
+
+### 030 — UPDATE de visita no ingestor não verifica `error`
+**Identificado em:** 2026-11-04, ao corrigir a recópia de visita vinculada
+**Onde:** `src/lib/etl/ingestor.ts`, passo de UPDATEs em paralelo
+**Por quê:** o `Promise.all` descarta o retorno, contra a regra R2.3. Ficou fora da correção por não ser a causa do bug.
+**Impacto se não resolver:** a linha que falhar conta como "atualizada" e o upload termina como sucesso, sem o dado novo.
+**Esforço estimado pra resolver:** XS — conferir `error` e somar em `counts.erros`/`rowErrors`, como o INSERT já faz.
+**Quando idealmente resolver:** na próxima mudança do ingestor.
+
+### 031 — Telas ainda não removem os prefixos "INFRA WAVE" e "WAVE SUPERVISOR" do nome
+**Identificado em:** 2026-11-04, na varredura do prefixo (R3.1)
+**Onde:** `src/lib/format/tecnico.ts` (`WAVE_PREFIX`) e `src/app/(manager)/uploads/[id]/audit/page.tsx`
+**Por quê:** cada um tem regex própria, só com "WAVE - ". A correção ficou em `matchers.ts`, que é a comparação que grava o vínculo; aqui o efeito é só visual.
+**Impacto se não resolver:** técnico não vinculado aparece com o prefixo na tela, como "WAVE SUPERVISOR - Carlos... (não vinculado)".
+**Esforço estimado pra resolver:** XS — reaproveitar um único prefixo nos três lugares.
+**Quando idealmente resolver:** junto da próxima passada de exibição de técnico.
+
 ### Template
 
 ```
@@ -359,7 +384,7 @@ e o `SetPasswordDialog`, ajustando o escopo de tenant (o painel admin é cross-t
 
 ---
 
-### 029 — Ambiente local quebra em silêncio por três armadilhas conhecidas
+### 032 — Ambiente local quebra em silêncio por três armadilhas conhecidas
 **Identificado em:** Sprint 19 (2026-09-18), durante o QA da Fase 3
 **Onde:** `.env.local`, `public/sw.js`, dev server
 
@@ -391,11 +416,11 @@ por servidor; `lsof -ti:3000` engana porque conta conexões do navegador).
 `NODE_ENV === 'development'`; e registrar o SW só em produção.
 **Esforço:** S
 
-### 030 — `src/lib/auth/` estava sem nenhum teste
+### 033 — `src/lib/auth/` estava sem nenhum teste
 **Identificado em:** Sprint 19 (2026-09-18)
 **Onde:** `src/lib/auth/`
 
-O bug 031 (abaixo) sobreviveu desde a Sprint 9 porque `buildPostLoginUrl` — a função que
+O bug 034 (abaixo) sobreviveu desde a Sprint 9 porque `buildPostLoginUrl` — a função que
 decide para onde cada papel vai depois de entrar — não tinha cobertura alguma. Criado
 `src/lib/auth/__tests__/redirect.test.ts`, mas `permissions.ts`, `session.ts` e
 `set-password.ts` seguem sem teste.
@@ -403,7 +428,7 @@ decide para onde cada papel vai depois de entrar — não tinha cobertura alguma
 (o usuário só vê o login recarregando).
 **Esforço:** S
 
-### 031 — Supervisor não conseguia logar (RESOLVIDO na Sprint 19)
+### 034 — Supervisor não conseguia logar (RESOLVIDO na Sprint 19)
 **Identificado em:** Sprint 19 (2026-09-18) · **Corrigido em:** `1956b66`
 **Onde:** `src/lib/auth/redirect.ts`
 
@@ -414,7 +439,7 @@ atualizada. **Afetava produção**, não só o ambiente local.
 **Pendente:** verificação ponta a ponta com um supervisor real logando — a correção está
 coberta por teste unitário, mas o ambiente local não permitiu fechar o QA.
 
-### 032 — `fmtPts` duplicado em 6 arquivos do portal do técnico
+### 035 — `fmtPts` duplicado em 6 arquivos do portal do técnico
 **Identificado em:** Sprint 19 (2026-09-19)
 **Onde:** `src/app/(technician)/` — `page.tsx`, `historico/page.tsx`,
 `historico/_components/HistoricoChart.tsx`, `aprovacoes/_components/AprovacaoPeriodo.tsx`,
@@ -435,7 +460,7 @@ não misturar refactor com a entrega da sprint (CLAUDE.md §6).
 outras, e o técnico vê números que não batem entre si.
 **Esforço:** XS
 
-### 033 — Sessão derrubada por corrida de refresh (RESOLVIDO na Sprint 19)
+### 036 — Sessão derrubada por corrida de refresh (RESOLVIDO na Sprint 19)
 **Identificado em:** QA de 02/07/2026 como **C1 crítico** · **Reincidiu e foi corrigido em:**
 Sprint 19 (2026-09-19)
 **Onde:** `src/lib/supabase/middleware.ts`
@@ -478,7 +503,7 @@ documentada como C1 desde julho e nunca fora de fato resolvida.
 depois de a sessão passar de uma hora, então só uso real fecha o caso.
 
 
-### 034 — A suíte E2E não passa: a senha do usuário de teste técnico está errada
+### 037 — A suíte E2E não passa: a senha do usuário de teste técnico está errada
 **Identificado em:** Sprint 19 (2026-09-19) · **Onde:** `.env.local` (`PLAYWRIGHT_TECHNICIAN_*`)
 
 `loginAs('technician')` recebe **HTTP 400** do Supabase e a tela mostra *"E-mail ou senha
@@ -499,7 +524,7 @@ e os cookies. Resultado lado a lado:
 existe e precisa ser criado para os 2 testes do portal do supervisor.
 
 **⚠️ Diagnóstico anterior estava errado.** Este item primeiro registrou "a sessão não
-sobrevive ao redirect pós-login", associando ao item 033. Era palpite: o login do gestor
+sobrevive ao redirect pós-login", associando ao item 036. Era palpite: o login do gestor
 funciona perfeitamente, cookie e tudo. O que confirmou foi medir, não deduzir.
 
 **Impacto real:** menor do que parecia. A suíte não roda hoje, mas por configuração — não há

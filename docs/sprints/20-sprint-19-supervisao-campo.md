@@ -1,8 +1,9 @@
 # Sprint 19 — Supervisão de Campo
 
 **Período:** 2026-09-18 em diante
-**Status:** 🟡 Em andamento — Fases 0, 1 e 2 concluídas no repositório.
-**⚠️ A migration 0042 ainda NÃO foi aplicada em nenhum banco** — nem em teste, nem em produção.
+**Status:** 🟢 Código pronto para PR (09/12/2026) — Fases 0 a 7 concluídas; a Fase 8 (E2E) segue bloqueada pelo tech-debt 037, que não é regressão desta sprint.
+**Migrations:** 0042 aplicada em produção em 18/09/2026 (conferência de triggers bateu com o pré). **0043, 0044 e 0045 precisam estar aplicadas antes do deploy** — confirmar no SQL Editor.
+**Produção:** o módulo entra desligado. Sem a flag do tenant, rotas e actions devolvem 404 (`requireSupervisaoCampo`); ligar a flag é o rollout da Fase 8.
 **Origem:** O papel `tenant_supervisor` existe desde a Sprint 9 mas é somente leitura. A Wave
 quer a supervisão de campo como processo registrado: agendar, executar com checklist e fotos,
 e consumir o resultado.
@@ -66,14 +67,14 @@ módulo poderia vazar para o técnico. Regra vinculante: **nenhuma chamada a
 | # | Fase | Entrega | Estado |
 |---|---|---|---|
 | **0** | Decisão | ADR-022, glossário, este doc | ✅ concluída |
-| **1** | Banco | Migration 0042 + rollback + 4 schemas Drizzle | 🟡 escrita; **falta aplicar em ambiente de teste** |
+| **1** | Banco | Migration 0042 + rollback + 4 schemas Drizzle | ✅ concluída — 0042 aplicada em 18/09; 0043–0045 vieram nas fases seguintes |
 | **2** | Lógica pura | `score.ts`, `status.ts`, `parecer.ts` + testes | ✅ concluída — 37 testes novos, 355 no total |
-| **3** | Flag e gates | `features.ts`, `guard.ts`, `notifySupervisorUser`, props nos 5 arquivos existentes | ⬜ |
+| **3** | Flag e gates | `features.ts`, `guard.ts`, `notifySupervisorUser`, props nos 5 arquivos existentes | ✅ concluída (`1a0871b`) |
 | **4** | Gestor: checklist | CRUD do template em `/supervisoes/checklist` | ✅ concluída |
 | **5** | Gestor: agendar/listar/detalhar | `agendarSupervisao` com snapshot, lista, detalhe, cancelar, reatribuir | ✅ concluída |
 | **6** | Supervisor: execução + fotos | `/minhas-supervisoes`, checklist item a item, upload com downscale, concluir | ✅ concluída |
 | **7** | Notificações + hardening | `notifySupervisorUser` e `notifyManagers` | ✅ concluída — e a guarda de isolamento virou teste |
-| **8** | E2E + rollout | `11-supervisao.spec.ts` escrito, 10 casos | 🔴 **bloqueada** — a suíte E2E inteira falha no login, e **não é regressão da sprint** (tech-debt 034) |
+| **8** | E2E + rollout | `11-supervisao.spec.ts` escrito, 10 casos | 🔴 **bloqueada** — a suíte E2E inteira falha no login, e **não é regressão da sprint** (tech-debt 037) |
 
 **Fases 1–3 são invisíveis em produção.** Fases 4–7 são desenvolvidas com a flag ligada
 apenas em ambiente de teste. Só a Fase 8 liga a flag em produção.

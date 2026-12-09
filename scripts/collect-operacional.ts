@@ -23,7 +23,7 @@ import {
   operacionalCsvToXlsx,
   OperacionalCsvError,
 } from '../src/lib/etl/unetvale-csv'
-import { calcularJanela, hojeNoFuso, type EstadoColeta } from '../src/lib/coleta/janela'
+import { calcularJanela, dividirPorMes, hojeNoFuso, type EstadoColeta } from '../src/lib/coleta/janela'
 
 const run = promisify(execFile)
 
@@ -44,6 +44,7 @@ const TIMEOUT_RELATORIO_MS = 300_000
 const TIMEOUT_ENVIO_MS = 320_000
 const LOCK_ABANDONADO_MS = 30 * 60 * 1000
 const FALHAS_PARA_AVISAR = 3
+const PAUSA_ENTRE_PARTES_MS = 65_000
 
 type Estado = EstadoColeta & { falhasSeguidas?: number }
 
@@ -283,62 +284,77 @@ async function main(): Promise<number> {
     log(`Coletando ${janela.inicio} a ${janela.fim}${janela.varreduraMes ? ' (varredura do mês)' : ''}${args.dryRun ? ' [SIMULAÇÃO]' : ''}`)
 
     const { senha: token } = await keychain(KEYCHAIN_TOKEN)
+    const partes = dividirPorMes(janela.inicio, janela.fim)
+    let jar: CookieJar | null = null
 
-    let xlsx: Buffer
-    let linhas: number
-    try {
-      const { conta: usuario, senha } = await keychain(KEYCHAIN_WVSA)
-      if (!usuario) throw new FalhaWvsa(`Item ${KEYCHAIN_WVSA} do Keychain sem o usuário na conta.`)
-      const jar = await loginWvsa(usuario, senha)
-      const inicioDownload = Date.now()
-      const bytes = await baixarRelatorio(jar, janela.inicio, janela.fim)
-      const csv = parseOperacionalCsv(bytes)
-      linhas = csv.linhasExcel.length
-      xlsx = operacionalCsvToXlsx(csv)
-      log(`Relatório: ${linhas} linhas, ${bytes.byteLength} bytes, ${Math.round((Date.now() - inicioDownload) / 1000)} s.`)
-    } catch (err) {
-      if (!(err instanceof FalhaWvsa) && !(err instanceof OperacionalCsvError)) throw err
-      // A Vercel fica sabendo, para a tela mostrar o motivo em vez de só "dados antigos".
-      if (!args.dryRun) {
-        await enviar(token, { janelaInicio: janela.inicio, janelaFim: janela.fim, erro: err.message }, null, false).catch(
-          () => undefined,
-        )
+    for (const [i, parte] of partes.entries()) {
+      // A rota recusa duas chamadas do mesmo token em menos de 1 minuto.
+      if (i > 0) await new Promise((r) => setTimeout(r, PAUSA_ENTRE_PARTES_MS))
+      const rotulo = partes.length > 1 ? ` [parte ${i + 1}/${partes.length}: ${parte.inicio} a ${parte.fim}]` : ''
+
+      let xlsx: Buffer
+      let linhas: number
+      try {
+        if (!jar) {
+          const { conta: usuario, senha } = await keychain(KEYCHAIN_WVSA)
+          if (!usuario) throw new FalhaWvsa(`Item ${KEYCHAIN_WVSA} do Keychain sem o usuário na conta.`)
+          jar = await loginWvsa(usuario, senha)
+        }
+        const inicioDownload = Date.now()
+        const bytes = await baixarRelatorio(jar, parte.inicio, parte.fim)
+        const csv = parseOperacionalCsv(bytes)
+        linhas = csv.linhasExcel.length
+        xlsx = operacionalCsvToXlsx(csv)
+        log(`Relatório${rotulo}: ${linhas} linhas, ${bytes.byteLength} bytes do wvsa8, xlsx de ${xlsx.length} bytes, ${Math.round((Date.now() - inicioDownload) / 1000)} s.`)
+      } catch (err) {
+        if (!(err instanceof FalhaWvsa) && !(err instanceof OperacionalCsvError)) throw err
+        // A Vercel fica sabendo, para a tela mostrar o motivo em vez de só "dados antigos".
+        if (!args.dryRun) {
+          await enviar(token, { janelaInicio: parte.inicio, janelaFim: parte.fim, erro: err.message }, null, false).catch(
+            () => undefined,
+          )
+        }
+        await registrarFalha(estado, err.message, args.dryRun)
+        return 1
       }
-      await registrarFalha(estado, err.message, args.dryRun)
+
+      const { status, corpo } = await enviar(
+        token,
+        { janelaInicio: parte.inicio, janelaFim: parte.fim, linhas },
+        xlsx,
+        args.dryRun,
+      )
+
+      if (corpo.resultado === 'simulacao') {
+        log(`SIMULAÇÃO concluída${rotulo} (nada foi gravado):`)
+        console.warn(JSON.stringify(corpo, null, 2))
+        continue
+      }
+
+      if (corpo.resultado === 'sucesso' || corpo.resultado === 'sem_mudanca') {
+        log(`OK${rotulo} ${corpo.resultado} ${JSON.stringify(corpo.counts ?? { uploadId: corpo.uploadId })}`)
+        continue
+      }
+
+      // Ocupado e rápido demais não são falha da coleta: a próxima hora resolve.
+      if (corpo.resultado === 'ocupado' || corpo.resultado === 'rapido_demais') {
+        log(`Pulada pela Vercel${rotulo}: ${corpo.mensagem ?? corpo.resultado}`)
+        return 0
+      }
+
+      await registrarFalha(estado, `HTTP ${status}${rotulo}: ${corpo.mensagem ?? JSON.stringify(corpo)}`, args.dryRun)
       return 1
     }
 
-    const { status, corpo } = await enviar(
-      token,
-      { janelaInicio: janela.inicio, janelaFim: janela.fim, linhas },
-      xlsx,
-      args.dryRun,
-    )
-
-    if (corpo.resultado === 'simulacao') {
-      log('SIMULAÇÃO concluída (nada foi gravado):')
-      console.warn(JSON.stringify(corpo, null, 2))
-      return 0
-    }
-
-    if (corpo.resultado === 'sucesso' || corpo.resultado === 'sem_mudanca') {
-      log(`OK ${corpo.resultado} ${JSON.stringify(corpo.counts ?? { uploadId: corpo.uploadId })}`)
+    // Estado só avança quando todas as partes entraram; simulação nunca mexe nele.
+    if (!args.dryRun) {
       gravarEstado({
         ultimoSucesso: new Date().toISOString(),
         ultimaVarreduraMes: janela.varreduraMes ? hoje : estado.ultimaVarreduraMes,
         falhasSeguidas: 0,
       })
-      return 0
     }
-
-    // Ocupado e rápido demais não são falha da coleta: a próxima hora resolve.
-    if (corpo.resultado === 'ocupado' || corpo.resultado === 'rapido_demais') {
-      log(`Pulada pela Vercel: ${corpo.mensagem ?? corpo.resultado}`)
-      return 0
-    }
-
-    await registrarFalha(estado, `HTTP ${status}: ${corpo.mensagem ?? JSON.stringify(corpo)}`, args.dryRun)
-    return 1
+    return 0
   } finally {
     soltarLock()
   }

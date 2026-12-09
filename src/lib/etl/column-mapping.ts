@@ -61,6 +61,9 @@ export const COLUMN_MAP: Record<string, keyof RawRow> = {
   'Num Tecnicos': 'NumTecnicos',
   NumTecnicos: 'NumTecnicos',
   'TÈcnicos': 'NumTecnicos',   // encoding Windows-1252 de "Técnicos"
+  // Grafia correta, de planilha salva sem passar pelo Excel do Mac. Sem ela NumTecnicos some e o
+  // content_hash de toda visita muda, regravando o período inteiro.
+  'Técnicos': 'NumTecnicos',
   'Técnico': 'Tecnico',
   'TÈcnico': 'Tecnico',
   Tecnico: 'Tecnico',

@@ -33,6 +33,7 @@ Esta pasta contém todas as decisões arquiteturais tomadas no projeto. Cada ADR
 | [ADR-023](./ADR-023-supervisor-sem-vinculo-tecnico.md) | Supervisor não é obrigatoriamente um técnico | Aceito |
 | [ADR-024](./ADR-024-filtro-outras-empresas.md) | Planilha com outras empresas: filtro por lista de permissão na ingestão | Aceito |
 | [ADR-025](./ADR-025-node-24.md) | Runtime Node.js 24 | Aceito |
+| [ADR-026](./ADR-026-coleta-automatica-operacional8.md) | Coleta automática do Operacional8: o Mac coleta, a Vercel ingere | Aceito |
 
 ### Onde cada ADR toca o cálculo de payout
 

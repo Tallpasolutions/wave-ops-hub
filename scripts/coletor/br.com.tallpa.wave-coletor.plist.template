@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Gerado por scripts/coletor/instalar.sh a partir deste modelo; não edite a cópia instalada. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>br.com.tallpa.wave-coletor</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>__NODE__</string>
+    <string>__COLETOR__</string>
+  </array>
+
+  <key>StartInterval</key>
+  <integer>3600</integer>
+
+  <key>RunAtLoad</key>
+  <true/>
+
+  <!-- Coleta pesada não precisa competir com o uso do Mac. -->
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>LowPriorityIO</key>
+  <true/>
+
+  <key>StandardOutPath</key>
+  <string>__LOG_LAUNCHD__</string>
+  <key>StandardErrorPath</key>
+  <string>__LOG_LAUNCHD__</string>
+</dict>
+</plist>

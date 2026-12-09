@@ -17,6 +17,7 @@ import { QualityIndicators } from './_components/QualityIndicators'
 import { ExecutiveSummary } from './_components/ExecutiveSummary'
 import { DashboardEmpty } from './_components/DashboardEmpty'
 import { Skeleton } from '@/components/ui/skeleton'
+import { AtualizacaoColeta } from '@/components/AtualizacaoColeta'
 
 export const metadata: Metadata = { title: 'Dashboard' }
 
@@ -136,6 +137,7 @@ export default async function DashboardPage({ searchParams }: PageProps) {
             <span className="capitalize">{periodLabel}</span>
           </p>
         </div>
+        <AtualizacaoColeta tenantId={user.tenantId} />
       </div>
 
       {hasFilters(filters) && <FilterBar active={activeFilters} />}

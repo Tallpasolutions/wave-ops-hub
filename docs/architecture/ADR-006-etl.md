@@ -513,3 +513,14 @@ origem e **isso é problema da planilha, não do sistema**:
 ### Negativas / Trade-offs
 - Volumes muito grandes (>10k linhas) podem exceder timeout de Server Action (mitigação: upload é assíncrono, cliente faz polling de status; se virar problema, migra para Edge Function ou worker)
 - Match de técnico/motivo por string é frágil (mitigação: cadastro manual + revisão; código_unetvale quando existir)
+
+---
+
+## Adendo (Sprint 20, 08/12/2026) — entrada pelo CSV do Operacional8
+
+O coletor automático ([ADR-026](./ADR-026-coleta-automatica-operacional8.md)) baixa o CSV do wvsa8. São bytes Windows-1252 separados por `;`, sem aspas, 35 colunas. Ele não muda nada deste ADR: `src/lib/etl/unetvale-csv.ts` converte o CSV para o mesmo xlsx que o Excel do Mac salva, e esse xlsx entra pelo mesmo `parseXlsx` → `ingestor.run`. Pontos que esta decisão herda:
+
+- Nenhuma mudança em `parseSheetDate`, `parseBrNumber`, no filtro de empresa nem na chave natural.
+- O cabeçalho `Técnicos` (com acento correto, sem passar pelo Excel) foi mapeado para `NumTecnicos` em `column-mapping.ts`.
+- O `run()` do ingestor ganhou `{ dryRun: true }`, que compara com o banco sem gravar nada e devolve amostras de inserção e atualização (campo, banco, planilha).
+- A paridade com o upload manual é verificada por teste (`unetvale-csv.test.ts`, campos e `content_hash` iguais ao xlsx do Excel) e foi medida com dados reais: 5.980 linhas, 0 visitas sem par e 1 diferença de valor real.

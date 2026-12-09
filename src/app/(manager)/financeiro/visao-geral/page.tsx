@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { getCurrentUser } from '@/lib/auth'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
+import { AtualizacaoColeta } from '@/components/AtualizacaoColeta'
 import { parsePeriod } from '../../_lib/period'
 
 export const metadata: Metadata = { title: 'Financeiro' }
@@ -130,11 +131,14 @@ export default async function FinanceiroPage({ searchParams }: Props) {
   return (
     <div className="p-4 lg:p-8">
       {/* Header */}
-      <div className="mb-6">
-        <h1 className="font-display text-2xl font-bold text-[var(--text)]">Financeiro</h1>
-        <p className="mt-1 text-sm text-[var(--text-3)]">
-          Visão de margens e rentabilidade · {periodoLabel}
-        </p>
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="font-display text-2xl font-bold text-[var(--text)]">Financeiro</h1>
+          <p className="mt-1 text-sm text-[var(--text-3)]">
+            Visão de margens e rentabilidade · {periodoLabel}
+          </p>
+        </div>
+        {user.tenantId && <AtualizacaoColeta tenantId={user.tenantId} />}
       </div>
 
       {/* KPI cards — sempre em tempo real, mesma fonte das tabelas abaixo */}

@@ -35,11 +35,11 @@ O Yuri quer acompanhar o resultado do dia (gráfico "Volume Diário e Arrecadaç
 | Fase | Conteúdo | Estado |
 |---|---|---|
 | 0 | Worktree, contrato do relatório, login, este doc e ADR-026 | ✅ |
-| 1 | ETL aceita o CSV: mapeamento `Técnicos` + `src/lib/etl/unetvale-csv.ts` + testes | ⏳ |
-| 2 | Migration 0048, núcleo do processamento extraído, `dryRun` no ingestor, rota `/api/ingest/unetvale` | ⏳ |
+| 1 | ETL aceita o CSV: mapeamento `Técnicos` + `src/lib/etl/unetvale-csv.ts` + testes | ✅ paridade medida em dados reais (abaixo) |
+| 2 | Migration 0048, núcleo do processamento extraído, `dryRun` no ingestor, rota `/api/ingest/unetvale` | ✅ em código; migration **não aplicada** |
 | 3 | **Portão:** dry-run contra produção para novembro e 01–08/12, esperando ≈ 0 inserções e atualizações | ⏳ bloqueia a escrita |
-| 4 | Script `scripts/collect-operacional.ts` + launchd + README | ⏳ |
-| 5 | Indicador "Atualizado às HH:MM", badge "Automático" em `/uploads`, docs | ⏳ |
+| 4 | Script `scripts/collect-operacional.ts` + launchd + README | ✅ em código; empacotamento e execução local testados até o Keychain |
+| 5 | Indicador "Atualizado às HH:MM", badge "Automático" em `/uploads`, docs | ✅ em código; não visto em tela (precisa de login e da migration) |
 
 ## Estado verificado
 
@@ -81,3 +81,18 @@ Mais duas evidências da mesma comparação:
 - `serialExcel` reproduz bit a bit os seriais do xml do xlsx real. Isso virou teste em `unetvale-csv.test.ts`.
 
 Achado lateral: no fuso de Brasília o SheetJS desloca cerca de 28 s as datas vindas de serial, porque usa a hora local média de São Paulo antes de 1914 (LMT −03:06:28). Em UTC isso não acontece. Mais um motivo para a ingestão ficar na Vercel.
+
+## Próximos passos (ordem obrigatória)
+
+1. **Aplicar `supabase/migrations/0048_coleta_automatica.sql`** no SQL Editor e rodar as consultas de conferência do fim do arquivo. O código tolera a migration pendente (o indicador some e `/uploads` lista sem filtro), mas a rota precisa das tabelas.
+2. **Merge e deploy** da branch `feat/coleta-automatica`.
+3. **Credenciais e instalação** no Mac, conforme [`scripts/coletor/README.md`](../../scripts/coletor/README.md): item `wave-coletor-wvsa8` no Keychain, `gerar-token.sh` + o INSERT do hash no SQL Editor, `instalar.sh` sem agendar.
+4. **Fase 3, o portão:** `--dry-run` para 2026-11-01..30 e 2026-12-01..08. Liberar só com inserções e atualizações ≈ 0 e cada exceção explicada pela amostra.
+5. `instalar.sh --agendar`. Na primeira escrita real, rodar as verificações SQL do plano: sem duplicata pela chave, receita do dia igual à do wvsa8, travas de payout intactas, sem rajada em `service_visits_audit`.
+6. Dois dias com o upload manual do Yuri em paralelo, como conferência. Depois disso, o manual vira contingência.
+
+## Verificação em código (08/12/2026)
+
+- `pnpm test`: todos os testes passando, incluindo paridade CSV × xlsx do Excel, `serialExcel` bit a bit, `dryRun` sem escrita, rota de envio, janela de coleta e situação da coleta.
+- `pnpm typecheck` limpo e lint limpo. Na worktree aninhada o comando é `ESLINT_USE_FLAT_CONFIG=false pnpm exec eslint --no-eslintrc -c .eslintrc.json --ext .ts,.tsx src`.
+- Coletor empacotado com `instalar.sh` e executado: alcançou o wvsa8 pela VPN, parou na falta do token no Keychain com mensagem clara e liberou o lock.

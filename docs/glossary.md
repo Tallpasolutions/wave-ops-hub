@@ -221,6 +221,12 @@ Propriedade de uma operação que pode ser executada múltiplas vezes com o mesm
 ### Upload
 Registro de uma submissão de planilha. Cada upload tem `arquivo_original`, `file_hash`, `período_inicio`, `período_fim`, `status` e contadores (`inseridas`, `atualizadas`, `ignoradas`, `erros`).
 
+### Coletor
+Script que roda no Mac da Tallpa (`scripts/collect-operacional.ts`, agendado de hora em hora pelo launchd). Baixa o "Relatório Total" do Operacional8 no wvsa8 e envia à rota `/api/ingest/unetvale`, que processa igual ao upload manual. Uploads feitos por ele têm `origem = 'coletor'` e aparecem como **Automático** em `/uploads`. Cada execução fica em `coletor_execucoes` e alimenta o aviso "Dados atualizados às HH:MM". Só alcança o wvsa8 na rede interna ou pela VPN. Ver [ADR-026](./architecture/ADR-026-coleta-automatica-operacional8.md).
+
+### Token de ingestão
+Credencial do coletor (`ingest_tokens`). O banco guarda só o SHA-256, e o token pertence a um tenant e a um usuário, que aparece como autor dos uploads automáticos. Revogável por `revoked_at`.
+
 ---
 
 ## Ações do sistema

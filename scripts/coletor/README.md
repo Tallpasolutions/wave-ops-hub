@@ -16,8 +16,8 @@ Ele só funciona com o Mac **na rede interna ou na VPN**. Fora delas, a execuç�
 ## Instalação
 
 ```bash
-# 1. Usuário e senha do wvsa8 (o comando pergunta a senha, que não fica no histórico do shell)
-security add-generic-password -s wave-coletor-wvsa8 -a SEU_USUARIO_WVSA8 -w
+# 1. Usuário e senha do wvsa8 (pergunta os dois; a senha não aparece nem fica no histórico)
+scripts/coletor/configurar-wvsa8.sh
 
 # 2. Token de ingestão: guarda no Keychain e imprime o SQL com o hash para o SQL Editor
 scripts/coletor/gerar-token.sh seu-email-no-hub@exemplo.com
@@ -57,9 +57,10 @@ O launchd roda uma vez na hora e depois a cada 60 minutos. Se o Mac estiver dorm
 ## Trocar a senha do wvsa8
 
 ```bash
-security delete-generic-password -s wave-coletor-wvsa8
-security add-generic-password -s wave-coletor-wvsa8 -a SEU_USUARIO_WVSA8 -w
+scripts/coletor/configurar-wvsa8.sh
 ```
+
+O script pergunta se deve substituir o que já está guardado.
 
 ## Desligar e revogar
 

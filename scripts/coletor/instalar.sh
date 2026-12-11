@@ -62,4 +62,4 @@ sed -e "s|__NODE__|$NODE|" -e "s|__COLETOR__|$COLETOR|" -e "s|__LOG_LAUNCHD__|$L
 
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
-echo "Agendado: roda agora e depois de hora em hora. Log em ~/Library/Logs/wave-coletor.log"
+echo "Agendado: chamado a cada 5 min, coleta uma vez por hora e retoma sozinho quando a VPN volta. Log em ~/Library/Logs/wave-coletor.log"

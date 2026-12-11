@@ -8,6 +8,21 @@ const UM_DIA_MS = 24 * 3600 * 1000
 export type EstadoColeta = {
   ultimoSucesso?: string
   ultimaVarreduraMes?: string
+  // Última falha com o wvsa8 alcançável (login, relatório, envio). Fora de alcance não conta.
+  ultimaFalha?: string
+}
+
+// O launchd acorda o coletor a cada 5 min para a coleta retomar logo que a VPN volta; quem decide
+// se a vez é de coletar é esta função. Com o wvsa8 respondendo, uma coleta por hora basta
+// (55 min de folga para o relógio do launchd não pular uma hora inteira). Depois de uma falha com
+// rede, espera 15 min para não martelar o wvsa8 nem a Vercel.
+const INTERVALO_COLETA_MS = 55 * 60 * 1000
+const ESPERA_APOS_FALHA_MS = 15 * 60 * 1000
+
+export function deveColetar(estado: EstadoColeta, agora: Date): boolean {
+  const desde = (iso?: string) => (iso ? agora.getTime() - new Date(iso).getTime() : Infinity)
+  if (desde(estado.ultimaFalha) < ESPERA_APOS_FALHA_MS) return false
+  return desde(estado.ultimoSucesso) >= INTERVALO_COLETA_MS
 }
 
 export type Janela = { inicio: string; fim: string; varreduraMes: boolean }

@@ -1,11 +1,14 @@
-// Coletor do relatório Operacional8 do wvsa8 (ADR-026). Roda no Mac do Jhoni, de hora em hora
-// pelo launchd (scripts/coletor/), porque o wvsa8 só abre na rede interna ou pela VPN.
+// Coletor do relatório Operacional8 do wvsa8 (ADR-026). Roda no Mac do Jhoni pelo launchd
+// (scripts/coletor/), porque o wvsa8 só abre na rede interna ou pela VPN. O launchd chama a cada
+// 5 min e `deveColetar` limita a uma coleta por hora: assim a coleta volta sozinha logo que a
+// VPN reconecta ou o Mac acorda.
 //
 // Só baixa e envia: a ingestão roda na Vercel, no mesmo fuso (UTC) e versão de código do upload
 // manual. Ingerir daqui gravaria os horários em BRT (+3h na chave natural) e duplicaria tudo.
 //
 // Uso:
-//   node --import tsx scripts/collect-operacional.ts                 coleta normal
+//   node --import tsx scripts/collect-operacional.ts                 coleta se já é a vez
+//   node --import tsx scripts/collect-operacional.ts --agora         coleta já, fora da vez
 //   node --import tsx scripts/collect-operacional.ts --dry-run       simula, não grava nada
 //   node --import tsx scripts/collect-operacional.ts --inicio=2026-11-01 --fim=2026-11-30 --dry-run
 //
@@ -23,7 +26,7 @@ import {
   operacionalCsvToXlsx,
   OperacionalCsvError,
 } from '../src/lib/etl/unetvale-csv'
-import { calcularJanela, dividirPorMes, hojeNoFuso, type EstadoColeta } from '../src/lib/coleta/janela'
+import { calcularJanela, deveColetar, dividirPorMes, hojeNoFuso, type EstadoColeta } from '../src/lib/coleta/janela'
 
 const run = promisify(execFile)
 
@@ -46,9 +49,10 @@ const LOCK_ABANDONADO_MS = 30 * 60 * 1000
 const FALHAS_PARA_AVISAR = 3
 const PAUSA_ENTRE_PARTES_MS = 65_000
 
-type Estado = EstadoColeta & { falhasSeguidas?: number }
+// foraDeAlcance existe só para o log registrar a troca de estado, não uma linha a cada 5 min.
+type Estado = EstadoColeta & { falhasSeguidas?: number; foraDeAlcance?: boolean }
 
-type Args = { dryRun: boolean; inicio?: string; fim?: string }
+type Args = { dryRun: boolean; agora: boolean; inicio?: string; fim?: string }
 
 // ── utilidades ───────────────────────────────────────────────────────────────────────────
 
@@ -64,9 +68,10 @@ function log(msg: string): void {
 }
 
 function lerArgs(argv: string[]): Args {
-  const args: Args = { dryRun: false }
+  const args: Args = { dryRun: false, agora: false }
   for (const a of argv) {
     if (a === '--dry-run') args.dryRun = true
+    else if (a === '--agora') args.agora = true
     else if (a.startsWith('--inicio=')) args.inicio = a.slice('--inicio='.length)
     else if (a.startsWith('--fim=')) args.fim = a.slice('--fim='.length)
     else throw new Error(`Argumento desconhecido: ${a}`)
@@ -256,7 +261,7 @@ async function registrarFalha(estado: Estado, mensagem: string, dryRun: boolean)
   log(`ERRO ${mensagem}`)
   if (dryRun) return
   const falhas = (estado.falhasSeguidas ?? 0) + 1
-  gravarEstado({ ...estado, falhasSeguidas: falhas })
+  gravarEstado({ ...estado, falhasSeguidas: falhas, ultimaFalha: new Date().toISOString() })
   if (falhas === FALHAS_PARA_AVISAR) {
     await avisarNoMac(`A coleta falhou ${falhas} vezes seguidas: ${mensagem.slice(0, 120)}`)
   }
@@ -264,6 +269,12 @@ async function registrarFalha(estado: Estado, mensagem: string, dryRun: boolean)
 
 async function main(): Promise<number> {
   const args = lerArgs(process.argv.slice(2))
+  const estado = lerEstado()
+
+  // O launchd chama a cada 5 min; fora da vez, sai sem rede e sem log. Execução manual
+  // (datas, simulação ou --agora) sempre coleta.
+  const manual = args.agora || args.dryRun || Boolean(args.inicio)
+  if (!manual && !deveColetar(estado, new Date())) return 0
 
   if (!pegarLock()) {
     log('Outra coleta em andamento; esta foi pulada.')
@@ -272,11 +283,16 @@ async function main(): Promise<number> {
 
   try {
     if (!(await wvsaAlcancavel())) {
-      log('wvsa8 fora de alcance (sem VPN ou fora da rede interna); coleta pulada.')
+      if (!estado.foraDeAlcance) {
+        log('wvsa8 fora de alcance (sem VPN ou fora da rede interna); tentando de novo a cada 5 min.')
+        if (!args.dryRun) gravarEstado({ ...estado, foraDeAlcance: true })
+      }
       return 0
     }
-
-    const estado = lerEstado()
+    if (estado.foraDeAlcance) {
+      log('Conexão com o wvsa8 voltou; retomando a coleta.')
+      estado.foraDeAlcance = false
+    }
     const hoje = hojeNoFuso(new Date())
     const janela = args.inicio && args.fim
       ? { inicio: args.inicio, fim: args.fim, varreduraMes: false }

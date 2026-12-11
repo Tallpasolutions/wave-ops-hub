@@ -43,7 +43,7 @@ A resposta traz `counts` (inserir, atualizar, ignorar), `simulacao.inserir` com 
 scripts/coletor/instalar.sh --agendar
 ```
 
-O launchd roda uma vez na hora e depois a cada 60 minutos. Se o Mac estiver dormindo, a execução acontece quando ele acorda.
+O launchd chama o coletor a cada 5 minutos, mas ele só coleta de fato uma vez por hora. Nas outras chamadas sai na hora, sem tocar na rede. Fora da VPN, ele tenta a cada 5 minutos e **retoma sozinho em até 5 minutos depois que a conexão volta** ou que o Mac acorda. Se ficou mais de 24 h sem coletar, busca o mês inteiro. Depois de um erro com rede (wvsa8 ou Vercel fora do ar), espera 15 minutos antes de tentar de novo.
 
 ## Dia a dia
 
@@ -51,7 +51,7 @@ O launchd roda uma vez na hora e depois a cada 60 minutos. Se o Mac estiver dorm
 - Estado: `~/Library/Application Support/wave-coletor/estado.json` guarda a última coleta com sucesso, a última varredura do mês e as falhas seguidas.
 - Depois de **3 falhas seguidas** com rede, o macOS mostra uma notificação. Cada falha também chega ao Hub, que a mostra no indicador de atualização.
 - Janela coletada: ontem e hoje a cada hora. Na primeira execução do dia, ou depois de 24 h sem sucesso, o mês inteiro. Até o dia 5, também o mês anterior.
-- Rodar na mão: `node ~/Library/Application\ Support/wave-coletor/coletor.mjs`.
+- Rodar na mão, sem esperar a vez: `node ~/Library/Application\ Support/wave-coletor/coletor.mjs --agora`.
 - Mudou o código do coletor? Rode `scripts/coletor/instalar.sh --agendar` de novo.
 
 ## Trocar a senha do wvsa8

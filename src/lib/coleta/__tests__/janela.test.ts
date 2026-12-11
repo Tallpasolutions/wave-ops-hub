@@ -1,5 +1,33 @@
 import { describe, it, expect } from 'vitest'
-import { calcularJanela, hojeNoFuso, somarDias, inicioDoMes, dividirPorMes } from '../janela'
+import { calcularJanela, hojeNoFuso, somarDias, inicioDoMes, dividirPorMes, deveColetar } from '../janela'
+
+describe('deveColetar', () => {
+  const agora = new Date('2026-12-11T20:00:00Z')
+
+  it('sem coleta nenhuma ainda, coleta', () => {
+    expect(deveColetar({}, agora)).toBe(true)
+  })
+
+  it('coletou há 20 min: espera a hora fechar', () => {
+    expect(deveColetar({ ultimoSucesso: '2026-12-11T19:40:00Z' }, agora)).toBe(false)
+  })
+
+  it('coletou há 55 min ou mais: coleta de novo', () => {
+    expect(deveColetar({ ultimoSucesso: '2026-12-11T19:05:00Z' }, agora)).toBe(true)
+  })
+
+  it('a VPN voltou depois de horas fora: coleta na primeira tentativa', () => {
+    expect(deveColetar({ ultimoSucesso: '2026-12-10T19:22:00Z' }, agora)).toBe(true)
+  })
+
+  it('falhou com rede há 5 min: espera, mesmo com a última coleta antiga', () => {
+    expect(deveColetar({ ultimoSucesso: '2026-12-10T19:22:00Z', ultimaFalha: '2026-12-11T19:55:00Z' }, agora)).toBe(false)
+  })
+
+  it('falhou há mais de 15 min: tenta de novo', () => {
+    expect(deveColetar({ ultimoSucesso: '2026-12-10T19:22:00Z', ultimaFalha: '2026-12-11T19:40:00Z' }, agora)).toBe(true)
+  })
+})
 
 describe('dividirPorMes', () => {
   it('janela dentro de um mês fica inteira', () => {

@@ -31,7 +31,7 @@ A planilha da Unetvale sai do relatório "W8: Lista de OS's por técnico" (`wvsa
    - A app mostra "Atualizado às HH:MM" a partir dessa tabela. Isso responde à lição do IQI (ADR-012), cujo botão mostrava verde com 24 falhas seguidas.
 6. **Simulação antes de escrita.** `run(..., { dryRun: true })` faz parse, filtro de empresa e comparação com o banco sem gravar nada, nem motivo. A primeira escrita real só acontece depois de uma simulação contra períodos já ingeridos manualmente dar ≈ 0 inserções e atualizações.
 7. **Janela de coleta:**
-   - A cada hora: ontem + hoje.
+   - Uma coleta por hora: ontem + hoje. O launchd chama a cada 5 min e `deveColetar` (`src/lib/coleta/janela.ts`) decide se é a vez: com o Mac fora da VPN ou dormindo a coleta para, e ela **retoma sozinha em até 5 min** quando a conexão volta, sem ninguém precisar lembrar. Depois de uma falha com rede, espera 15 min antes de tentar de novo. (Adendo de 11/12/2026: com o intervalo de 1 h do launchd, a VPN que conectava logo depois da execução deixava o dia sem dados por até 1 h.)
    - Na primeira execução do dia, ou com mais de 24 h desde o último sucesso: do dia 1 do mês até hoje. Do dia 1 ao dia 5, inclui o mês anterior.
    - As travas por payout (approved/paid/contestado/override, ADR-013 e `recalculate-batch.ts`) protegem o que já foi conferido, igual a um re-upload manual.
 
